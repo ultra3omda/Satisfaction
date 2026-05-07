@@ -25,7 +25,8 @@ from app.models.survey import (
     SurveyTemplate,
 )
 from app.services.matcher import annual_next_send
-from app.services.sender import render_invitation_html, send_email
+from app.services.email_templates import EmailBuildContext, build_email_for_template
+from app.services.sender import send_email
 
 logger = logging.getLogger(__name__)
 _scheduler: AsyncIOScheduler | None = None
@@ -87,23 +88,33 @@ async def _send_invitations_for_decision(
 
         pixel_url = f"{settings.app_base_url}/api/track/{token}.png"
         unsubscribe_url = f"{settings.app_base_url}/api/unsubscribe/{token}"
-        html, txt = render_invitation_html(
-            contact_name=contact.full_name or contact.first_name,
-            sender_label=template.label,
-            intro_html=(
-                "<p>Dans le cadre de notre démarche d'amélioration continue, "
-                "nous souhaiterions recueillir votre retour sur nos prestations. "
-                "L'enquête prend moins de 3 minutes.</p>"
-            ),
-            cta_url=prefilled,
-            cta_label="Donner mon avis",
-            outro_html="<p>Merci pour votre temps.</p>",
+
+        # Look up the contract to get a project label (raw_label = the Odoo "Nom complet")
+        from app.models.contract import Contract
+        project_label: str | None = None
+        if decision.contract_id:
+            cres = await db.execute(select(Contract).where(Contract.id == decision.contract_id))
+            contract = cres.scalar_one_or_none()
+            if contract:
+                project_label = contract.raw_label or contract.external_ref
+
+        ctx = EmailBuildContext(
+            civility=None,
+            last_name=contact.last_name or (contact.full_name.split()[-1] if contact.full_name else None),
+            first_name=contact.first_name,
+            project_label=project_label,
+            project_url=None,
+            survey_url=prefilled,
             pixel_url=pixel_url,
             unsubscribe_url=unsubscribe_url,
         )
+        subject, html, txt = build_email_for_template(
+            template.code, template.language.value if hasattr(template.language, "value") else "fr", ctx,
+        )
+
         result = await send_email(
             to=contact.email_normalized,
-            subject=f"[MEDIANET] {template.label}",
+            subject=subject,
             html_body=html,
             text_body=txt,
         )
@@ -185,23 +196,31 @@ async def _process_reminders(db: AsyncSession) -> int:
 
         pixel_url = f"{settings.app_base_url}/api/track/{invitation.token}.png"
         unsub = f"{settings.app_base_url}/api/unsubscribe/{invitation.token}"
-        html, txt = render_invitation_html(
-            contact_name=contact.full_name or contact.first_name,
-            sender_label=template.label,
-            intro_html=(
-                "<p>Petit rappel : votre avis nous intéresse. Vous n'avez "
-                "pas encore eu le temps de répondre à notre enquête, et "
-                "il est encore temps de le faire.</p>"
-            ),
-            cta_url=invitation.prefilled_form_url,
-            cta_label="Donner mon avis",
-            outro_html="<p>Merci d'avance.</p>",
+
+        from app.models.contract import Contract
+        project_label: str | None = None
+        if invitation.contract_id:
+            cres = await db.execute(select(Contract).where(Contract.id == invitation.contract_id))
+            c = cres.scalar_one_or_none()
+            if c:
+                project_label = c.raw_label or c.external_ref
+
+        ctx = EmailBuildContext(
+            civility=None,
+            last_name=contact.last_name or (contact.full_name.split()[-1] if contact.full_name else None),
+            first_name=contact.first_name,
+            project_label=project_label,
+            project_url=None,
+            survey_url=invitation.prefilled_form_url,
             pixel_url=pixel_url,
             unsubscribe_url=unsub,
         )
+        subject, html, txt = build_email_for_template(
+            template.code, template.language.value if hasattr(template.language, "value") else "fr", ctx,
+        )
         result = await send_email(
             to=contact.email_normalized,
-            subject=f"[Rappel] {template.label}",
+            subject=f"[Rappel] {subject.replace('[MEDIANET] ', '')}",
             html_body=html,
             text_body=txt,
         )
