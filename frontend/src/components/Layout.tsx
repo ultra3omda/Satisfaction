@@ -1,15 +1,17 @@
 import { useEffect, useState } from 'react';
 import { Link, NavLink, Outlet, useNavigate } from 'react-router-dom';
-import { LayoutDashboard, Users, FileText, ListChecks, Upload, LogOut } from 'lucide-react';
+import { LayoutDashboard, Users, FileText, ListChecks, Upload, LogOut, ClipboardCheck, Inbox } from 'lucide-react';
 import { fetchMe, logout } from '@/lib/auth';
 import type { User } from '@/types';
 
 const navItems = [
-  { to: '/dashboard', label: 'Tableau de bord', icon: LayoutDashboard },
-  { to: '/clients',   label: 'Clients',         icon: Users },
-  { to: '/templates', label: 'Templates',       icon: FileText },
-  { to: '/decisions', label: 'Décisions',       icon: ListChecks },
-  { to: '/imports',   label: 'Imports Odoo',    icon: Upload },
+  { to: '/dashboard', label: 'Tableau de bord',  icon: LayoutDashboard },
+  { to: '/drafts',    label: 'Brouillons à valider', icon: ClipboardCheck },
+  { to: '/clients',   label: 'Clients',          icon: Users },
+  { to: '/templates', label: 'Templates',        icon: FileText },
+  { to: '/decisions', label: 'Décisions',        icon: ListChecks },
+  { to: '/responses', label: 'Réponses',         icon: Inbox },
+  { to: '/imports',   label: 'Imports Odoo',     icon: Upload },
 ];
 
 export default function Layout() {

@@ -144,50 +144,65 @@ Pour chaque contrat ingéré, voici la logique d'aiguillage (ordre de priorité 
 
 **Page Décisions :** chaque chef de département voit la liste de SES décisions (filtrées par département) avec leur prochaine date d'envoi. Il peut pauser, déplacer la date, ou laisser tourner.
 
-### Étape 5 — Le scheduler envoie automatiquement
+### Étape 5 — Le scheduler prépare un brouillon (mode manuel par défaut)
 
-Toutes les minutes (par défaut), le scheduler :
+Toutes les minutes, le scheduler regarde les décisions dont la date `next_send_at` est passée :
 
-1. **Décisions dues** (`next_send_at <= now`) → crée un cycle, génère 1 invitation par contact actif (hors désabonnés/bouncés), construit l'URL Google Form pré-remplie avec un token unique de 192 bits, envoie l'e-mail via Resend.
-2. **Relances** : invitations envoyées il y a > 7 jours sans réponse → e-mail de rappel (sujet préfixé `[Rappel]`).
-3. **Expirations** : invitations envoyées il y a > 14 jours sans réponse → marquées `expired`.
+**Mode `manual` (par défaut, `SCHEDULER_MODE=manual` dans `.env`)** :
 
-Pour les annuelles, après chaque envoi, `next_send_at` est repositionnée sur le 15 janvier ou 1er février de l'année suivante automatiquement.
+- Pour chaque décision due, il crée un **cycle en statut `draft`** avec une **invitation par contact en statut `draft`** — *aucun e-mail n'est envoyé*.
+- L'admin / chef de département reçoit un brouillon dans la page **Brouillons à valider**.
+- Il clique « Prévisualiser » → voit la liste des destinataires + le rendu HTML exact de chaque e-mail (pas de placeholder, c'est le vrai contenu qui sera envoyé).
+- Il peut **retirer** un destinataire individuellement (« Retirer du brouillon »).
+- Il valide d'un clic « ✓ Approuver et envoyer (N) » — les e-mails partent immédiatement.
+- Ou il annule le brouillon → le scheduler en recréera un frais à la prochaine occasion (utile si le matching est faux ou si un import Odoo correctif est en route).
 
-### Étape 6 — Les e-mails envoyés
+**Mode `auto` (`SCHEDULER_MODE=auto`)** :
 
-Le système utilise les **3 vrais modèles MEDIANET** (cf. `app/services/email_templates.py`) :
+- Le scheduler envoie directement sans étape de validation. À utiliser uniquement quand tu es 100 % confiant dans la donnée Odoo + la mapping.
 
-- **TPL_PROJ_FR** (projet one-shot FR) — modèle CILSS ecoagris :
-  > « Bonjour M. {Nom}, dans le cadre de l'amélioration des prestations de MEDIANET, je me permets de vous envoyer notre enquête concernant la conception et le développement de {projet}. … »
+Quel que soit le mode, les **relances** (J+7) et **expirations** (J+14) ne ciblent que les invitations effectivement envoyées.
 
-- **TPL_PROJ_EN** (projet one-shot EN) — modèle AWF website :
-  > « Hello Mr. {Name}, as part of our efforts to improve MEDIANET's services, I would like to send you our satisfaction survey concerning the design and development of {project}. … »
+### Étape 6 — Trois canaux pour récupérer les réponses
 
-- **TPL_HOST / TPL_DIGI / TPL_RUN** (contrats périodiques) — modèle KHATTECHE :
-  > « Bonjour M. {Nom}, dans le cadre de notre démarche d'amélioration continue et afin de garantir la satisfaction de nos clients, MEDIANET souhaite obtenir votre retour à travers cette enquête. … »
+Tu choisis ce qui colle le mieux à ton IT MEDIANET. Tous les canaux écrivent dans la même table `survey_responses` — le dashboard ne fait pas la différence.
 
-Tous les emails contiennent : un bouton CTA personnalisé pointant vers le Form pré-rempli, un pixel de tracking, un lien de désinscription RGPD obligatoire.
+#### Canal A — Upload XLSX manuel (page « Réponses »)
 
-Le `{projet}` est tiré de `contract.raw_label` (la colonne « Nom complet » de l'export Odoo, ex. `Projets / P1691 BIAT intervention`).
+Tu télécharges depuis Google Sheets le fichier des réponses (« Fichier → Télécharger → Microsoft Excel ») — c'est exactement le format des 5 fichiers du rar que tu m'as fourni au départ. Tu choisis dans le dashboard à quel template ces réponses correspondent (TPL_HOST, TPL_DIGI, …) et tu uploades.
 
-### Étape 7 — Capture des réponses (deux options, choisir une)
+Le parser :
 
-**Option A (recommandée, déjà en place) — Apps Script webhook**
+1. Détecte la colonne e-mail (`Adresse e-mail`, `Adresse e-mail 2`, `Email address`) ou `client_id` pour TPL_RUN.
+2. Pour chaque ligne, retrouve l'invitation correspondante (même e-mail + même template + cycle le plus récent).
+3. Si match : marque l'invitation `responded`, calcule un score 0-10, incrémente le compteur du cycle.
+4. Si pas de match : la réponse est quand même stockée (`invitation_id=null`) — utile si tu uploades des données historiques.
 
-Quand un client soumet le Form, l'Apps Script déclenche `onFormSubmit`, calcule la signature HMAC-SHA256 du payload avec le `webhook_secret`, et POST sur `/api/webhook/{template_id}`.
+Idempotent : ré-uploader le même fichier ne crée pas de doublons.
 
-Le backend :
-1. Vérifie la signature (`hmac.compare_digest`).
-2. Extrait le `token` parmi les réponses → retrouve l'invitation correspondante.
-3. Calcule un score normalisé 0-10 (moyenne des notes numériques).
-4. Insère un `survey_responses`, marque l'invitation `responded`, incrémente le compteur du cycle.
+#### Canal B — Lecture directe Google Sheet (automatique, toutes les 15 min)
 
-**Option B (fallback) — Lecture périodique du Sheet lié au Form**
+Plus puissant et autonome — pas besoin d'upload manuel. Le système lit la Sheet liée au Form via l'API Google Sheets.
 
-Si Apps Script est bloqué par la politique IT MEDIANET, on peut lire toutes les 15 minutes la « Sheet de réponses » liée au Form via un service account Google (Drive API). À implémenter si nécessaire — la donnée arrive de la même façon dans `survey_responses`.
+Setup (une fois) :
 
-### Étape 8 — Dashboard et suivi
+1. Créer un Service Account dans la console GCP (project → IAM → Service Accounts → Create).
+2. Générer une clé JSON, la sauver localement.
+3. Dans `.env` : `GOOGLE_SERVICE_ACCOUNT_JSON=/chemin/vers/key.json` (ou coller le JSON brut).
+4. Pour chaque Google Form, ouvrir la Sheet de réponses (« Voir les réponses » → icône Sheets), puis Partager → ajouter l'e-mail du service account en lecture.
+5. Récupérer le Sheet ID (la longue chaîne dans l'URL entre `/d/` et `/edit`) et le rentrer dans le dashboard via `POST /api/templates/{id}/link-sheet` avec `{ "sheet_id": "..." }`.
+
+Ensuite : le scheduler appelle `poll_all_linked_sheets()` toutes les 15 minutes (configurable via `SHEET_POLL_INTERVAL_MINUTES`), même logique de matching que pour l'upload, idempotente.
+
+Pour déclencher un poll immédiat depuis l'UI : page « Réponses » → bouton « Poll Sheet maintenant ».
+
+#### Canal C — Apps Script webhook (instantané, recommandé si IT permet)
+
+Le plus rapide : la réponse arrive en moins de 2 secondes après soumission, sans polling. Le code Apps Script à coller dans chaque Form est dans `docs/apps-script-template.gs` ; le secret HMAC-SHA256 unique par template est généré à la création du template.
+
+Si l'IT MEDIANET bloque les appels HTTP sortants depuis Apps Script (politique de sécurité), bascule sur le canal B ou A.
+
+### Étape 7 — Dashboard et suivi
 
 Le dashboard expose, **scopé par département** pour les chefs de département :
 

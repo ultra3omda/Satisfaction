@@ -44,6 +44,8 @@ class SurveyTemplate(Base, UUIDMixin, TimestampMixin):
     token_entry_id: Mapped[str] = mapped_column(String(50), nullable=False)
     question_map: Mapped[list[dict]] = mapped_column(JSON, default=list, nullable=False)
     webhook_secret: Mapped[str] = mapped_column(String(100), nullable=False)
+    linked_sheet_id: Mapped[str | None] = mapped_column(String(150), nullable=True)
+    sheet_last_polled_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
     active: Mapped[bool] = mapped_column(Boolean, default=True, nullable=False)
 
 
@@ -80,9 +82,13 @@ class SurveyCycle(Base, UUIDMixin, TimestampMixin):
         String(36), ForeignKey("survey_decisions.id", ondelete="CASCADE"), nullable=False, index=True
     )
     cycle_label: Mapped[str] = mapped_column(String(100), nullable=False)
+    status: Mapped[str] = mapped_column(String(20), default="draft", nullable=False, index=True)
     started_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True), default=datetime.utcnow, nullable=False
     )
+    approved_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    approved_by: Mapped[str | None] = mapped_column(String(36), nullable=True)
+    cancelled_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
     closed_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
     total_invited: Mapped[int] = mapped_column(Integer, default=0, nullable=False)
     total_opened: Mapped[int] = mapped_column(Integer, default=0, nullable=False)

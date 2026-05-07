@@ -36,6 +36,7 @@ class DecisionStatus(str, Enum):
 
 
 class InvitationStatus(str, Enum):
+    DRAFT = "draft"
     QUEUED = "queued"
     SENT = "sent"
     OPENED = "opened"
@@ -44,6 +45,13 @@ class InvitationStatus(str, Enum):
     BOUNCED = "bounced"
     UNSUBSCRIBED = "unsubscribed"
     ERROR = "error"
+
+
+class CycleStatus(str, Enum):
+    DRAFT = "draft"
+    ACTIVE = "active"
+    CLOSED = "closed"
+    CANCELLED = "cancelled"
 
 
 class Language(str, Enum):

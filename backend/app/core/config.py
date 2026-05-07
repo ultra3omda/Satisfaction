@@ -47,6 +47,13 @@ class Settings(BaseSettings):
     # --- Scheduler ---
     scheduler_enabled: bool = True
     scheduler_tick_seconds: int = 60
+    # 'manual' (default) → cycles are created in DRAFT status, must be approved by a human.
+    # 'auto'             → cycles are created and immediately sent without approval.
+    scheduler_mode: str = "manual"
+
+    # --- Google Sheets polling (response collection method 3) ---
+    google_service_account_json: str = ""  # path or raw JSON; empty = polling disabled
+    sheet_poll_interval_minutes: int = 15
 
     # --- Survey defaults ---
     default_response_window_days: int = 14

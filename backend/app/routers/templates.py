@@ -145,3 +145,31 @@ async def rotate_secret(template_id: str, db: AsyncSession = Depends(get_db)):
         webhook_url=f"{settings.app_base_url}/api/webhook/{tmpl.id}",
         apps_script_template=apps_script,
     )
+
+
+@router.post("/{template_id}/link-sheet", dependencies=[Depends(require_admin)])
+async def link_sheet(
+    template_id: str,
+    payload: dict,
+    db: AsyncSession = Depends(get_db),
+):
+    """Link a Google Sheet to this template for direct response polling.
+
+    Body: { "sheet_id": "1abc..." } — the ID extracted from the Sheet URL
+    (the long token between /d/ and /edit). The Sheet must be shared with
+    the service account email configured in GOOGLE_SERVICE_ACCOUNT_JSON.
+    """
+    res = await db.execute(select(SurveyTemplate).where(SurveyTemplate.id == template_id))
+    tmpl = res.scalar_one_or_none()
+    if not tmpl:
+        raise HTTPException(404, "template not found")
+
+    sheet_id = (payload.get("sheet_id") or "").strip()
+    if not sheet_id:
+        raise HTTPException(400, "missing sheet_id")
+    # Allow pasting full URL — extract the id
+    m = re.search(r"/spreadsheets/d/([A-Za-z0-9_-]+)", sheet_id)
+    if m:
+        sheet_id = m.group(1)
+    tmpl.linked_sheet_id = sheet_id
+    return {"ok": True, "template_code": tmpl.code, "linked_sheet_id": sheet_id}

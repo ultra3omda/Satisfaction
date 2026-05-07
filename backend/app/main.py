@@ -12,12 +12,14 @@ from app.routers import (
     auth,
     clients,
     contacts,
+    cycle_actions,
     cycles,
     decisions,
     departments,
     imports,
     invitations,
     public,
+    responses,
     templates,
     users,
 )
@@ -70,7 +72,9 @@ def create_app() -> FastAPI:
     app.include_router(templates.router)
     app.include_router(decisions.router)
     app.include_router(cycles.router)
+    app.include_router(cycle_actions.router)
     app.include_router(invitations.router)
+    app.include_router(responses.router)
     app.include_router(public.router)
 
     @app.get("/api/health", tags=["health"])
